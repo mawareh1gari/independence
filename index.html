@@ -1,0 +1,1363 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>わたしの資産づくりプランメーカー（3つのお金・優先順位版）</title>
+<!-- ================================================================
+  わたしの資産づくりプランメーカー（3つのお金・優先順位版）
+  コンセプト: 自立する女性のための、じぶんの収入で築く資産づくり。
+    ・一番初めに「これから準備したい3つのお金」を確認する
+        1. 子どもの未来資金 … いつまでにいくら準備したいか
+        2. わたしの自立資金 … 人生の選択肢のためにいくら確保したいか
+        3. わたしの自由資金 … 自分の意思で使えるお金をいつまでにいくらつくるか
+    ・優先順位に基づいて、毎月の積立と一時金を目的別に配分する
+    ・じぶん支出の見直しで財源をつくり、外貨建ての積立（海外積立）で育てる
+  ----------------------------------------------------------------
+  前版（単一目標版）からの変更点:
+    【変更】STEP1を「3つのお金」のヒアリングに変更（目標額・期限・優先順位）
+            単一の目的/目標額/期間 → 3目的の優先順位配分ロジックに置換
+            A4を4ページ構成に拡張（P2に目的別つみたてプランを新設）
+    【流用】外貨比率診断／支出見直し／なぜ今か／FV試算／CONFIG駆動エンジン
+  ----------------------------------------------------------------
+  編集ガイド（どこを直せば何が変わるか）
+  ----------------------------------------------------------------
+  ■ プログラムを触らずに変更できる場所（スクリプト冒頭の ★CONFIGゾーン）
+     ・3つのお金の名称・問いかけ文・初期値・優先順位   → CONFIG.goals
+     ・入力項目の追加/削除・ラベル・単位・初期値・ヘルプ文 → CONFIG.steps
+     ・支出見直し項目の追加/削除・初期値                → CONFIG.livingItems
+     ・提案書の文言・診断コメント・判定ラベル・免責文   → CONFIG.texts
+     ・注意点（為替・海外積立など）の文言               → CONFIG.texts.caution
+     ・前提値（先送り年数・想定物価上昇率など）         → CONFIG.advanced
+     ・グラフの色（変更時は色覚・コントラストの再確認推奨）→ CONFIG.chartColors
+  ■ 変更に JS / CSS の編集が必要な場所（開発者向け）
+     ・画面全体の配色         → <style> 冒頭の :root 変数（CSS）
+     ・A4提案書の構成・表の並び → ③ renderPreview()（JS）
+     ・計算式・配分ロジック   → ② compute()（JS）
+     ・グラフの形・サイズ     → ③ svgLineChart() / svgDonut() / svgEffectBar()（JS）
+================================================================ -->
+<style>
+/* ============================================================
+   ④ デザイン（画面用CSS）
+   ブランド色を変えたいときは :root の変数だけ編集すればOK
+   コンセプト配色: 深いティール×シャンパンゴールド（凛とした自立の印象）
+   ============================================================ */
+:root {
+  --navy: #1F3A3D;        /* 深いスレートティール */
+  --blue: #2F6B6D;        /* ティール */
+  --gold: #C9A15A;        /* シャンパンゴールド */
+  --pale-gold: #F8F0E1;
+  --pale-blue: #EAF4F3;
+  --pale-gray: #F5F7F7;
+  --ink: #333B3B;
+  --ink-soft: #64716F;
+  --line: #D3DBDA;
+  --input-bg: #F4FAF9;
+  --good: #2F9E77;
+  --warn: #A8871A;
+  --bad: #B42318;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
+  color: var(--ink);
+  background: #EFF3F2;
+  font-size: 14px;
+}
+
+/* ---- ツールバー ---- */
+.toolbar {
+  position: sticky; top: 0; z-index: 50;
+  background: var(--navy); color: #fff;
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 18px;
+  box-shadow: 0 2px 6px rgba(31,58,61,.25);
+}
+.toolbar h1 { font-size: 16px; margin: 0 14px 0 0; font-weight: 700; }
+.toolbar h1 span { color: var(--gold); }
+.tb-btn {
+  background: rgba(255,255,255,.12); color: #fff;
+  border: 1px solid rgba(255,255,255,.25); border-radius: 6px;
+  padding: 7px 14px; font-size: 13px; cursor: pointer;
+}
+.tb-btn:hover { background: rgba(255,255,255,.22); }
+.tb-btn.active { background: #fff; color: var(--navy); font-weight: 700; }
+.tb-btn.primary { background: var(--gold); border-color: var(--gold); color: var(--navy); font-weight: 700; }
+.tb-btn.primary:hover { filter: brightness(1.08); }
+.tb-spacer { flex: 1; }
+.tb-note { font-size: 11px; color: rgba(255,255,255,.7); }
+
+/* ---- 入力ビュー ---- */
+#view-form { max-width: 1180px; margin: 22px auto; padding: 0 16px; display: flex; gap: 20px; align-items: flex-start; }
+.form-card {
+  flex: 1.6; background: #fff; border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(31,58,61,.12); overflow: hidden;
+}
+.step-nav { display: flex; background: var(--pale-gray); border-bottom: 1px solid var(--line); }
+.step-tab {
+  flex: 1; text-align: center; padding: 12px 4px; cursor: pointer;
+  font-size: 12px; color: var(--ink-soft); border-bottom: 3px solid transparent;
+}
+.step-tab .num {
+  display: inline-flex; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--line); color: #fff; align-items: center; justify-content: center;
+  font-size: 11px; margin-right: 4px; font-weight: 700;
+}
+.step-tab.active { color: var(--navy); font-weight: 700; border-bottom-color: var(--gold); background: #fff; }
+.step-tab.active .num { background: var(--navy); }
+.step-tab.done .num { background: var(--good); }
+.step-body { padding: 20px 24px 10px; }
+.step-title { font-size: 16px; font-weight: 700; color: var(--navy); margin: 0 0 4px; }
+.step-desc { font-size: 12px; color: var(--ink-soft); margin: 0 0 16px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 22px; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field.wide { grid-column: 1 / -1; }
+.field label { font-size: 12px; font-weight: 700; color: var(--ink); }
+.field .help { font-size: 11px; color: var(--ink-soft); line-height: 1.5; }
+.field .input-row { display: flex; align-items: center; gap: 6px; }
+.field input, .field select, .field textarea {
+  width: 100%; padding: 8px 10px; font-size: 14px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--input-bg);
+  font-family: inherit; color: var(--ink);
+}
+.field input:focus, .field select:focus, .field textarea:focus {
+  outline: 2px solid var(--blue); outline-offset: 0; background: #fff;
+}
+.field .unit { flex: 0 0 auto; font-size: 12px; color: var(--ink-soft); min-width: 38px; }
+.field input[data-money] { text-align: right; }
+.man-hint { font-size: 11px; color: #8A9694; text-align: right; min-height: 14px; padding-right: 46px; }
+
+/* 3つのお金の問いかけカード（STEP1） */
+.fund-note {
+  background: var(--pale-gold); border-left: 4px solid var(--gold);
+  border-radius: 6px; padding: 10px 14px; margin-top: 6px;
+}
+.fund-note .fn-t { font-weight: 700; color: var(--navy); font-size: 13.5px; }
+.fund-note .fn-q { font-size: 12px; color: var(--ink-soft); margin-top: 3px; line-height: 1.7; }
+
+.step-footer {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 14px 24px 20px;
+}
+.nav-btn {
+  padding: 9px 26px; border-radius: 6px; font-size: 14px; cursor: pointer;
+  border: 1px solid var(--line); background: #fff; color: var(--ink);
+}
+.nav-btn.next { background: var(--navy); color: #fff; border-color: var(--navy); font-weight: 700; }
+.nav-btn.pdf { background: var(--gold); color: var(--navy); border-color: var(--gold); font-weight: 700; }
+.nav-btn:disabled { opacity: .35; cursor: default; }
+
+/* ---- サイド：リアルタイム診断 ---- */
+.side-card {
+  flex: 1; background: #fff; border-radius: 10px;
+  box-shadow: 0 1px 4px rgba(31,58,61,.12);
+  padding: 16px 18px; position: sticky; top: 70px;
+}
+.side-card h2 {
+  font-size: 13px; margin: 0 0 12px; color: var(--navy);
+  border-left: 4px solid var(--gold); padding-left: 8px;
+}
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.stat {
+  background: var(--pale-gray); border-radius: 8px; padding: 10px 12px;
+  border: 1px solid var(--line);
+}
+.stat .k { font-size: 10.5px; color: var(--ink-soft); }
+.stat .v { font-size: 17px; font-weight: 700; color: var(--navy); margin-top: 2px; }
+.stat .j { font-size: 11px; font-weight: 700; margin-top: 1px; }
+.j-good { color: var(--good); } .j-warn { color: var(--warn); } .j-bad { color: var(--bad); }
+.side-note { font-size: 11px; color: var(--ink-soft); margin-top: 12px; line-height: 1.6; }
+
+/* ---- A4プレビュー ---- */
+#view-preview { display: none; padding: 24px 10px 60px; }
+.sheet {
+  width: 210mm; height: 296mm; background: #fff;
+  margin: 0 auto 26px; padding: 13mm 13mm 11mm;
+  box-shadow: 0 3px 14px rgba(31,58,61,.22);
+  overflow: hidden; position: relative;
+  font-size: 9.2pt; line-height: 1.55;
+}
+
+/* 提案書パーツ */
+.p-header {
+  background: var(--navy); color: #fff; padding: 9px 14px;
+  display: flex; justify-content: space-between; align-items: flex-end;
+  border-bottom: 3px solid var(--gold);
+}
+.p-header .t1 { font-size: 16.5pt; font-weight: 700; letter-spacing: .06em; }
+.p-header .t2 { font-size: 7.5pt; opacity: .85; margin-top: 2px; }
+.p-header .who { text-align: right; font-size: 8.5pt; }
+.p-header .who b { font-size: 11pt; }
+.p-sec {
+  background: var(--blue); color: #fff; font-weight: 700;
+  padding: 4px 10px; margin: 7px 0 4px; font-size: 10pt;
+  border-left: 5px solid var(--gold);
+}
+.p-table { width: 100%; border-collapse: collapse; font-size: 8.6pt; }
+.p-table th {
+  background: var(--ink); color: #fff; padding: 3px 6px;
+  border: 1px solid var(--line); font-weight: 700; text-align: center;
+}
+.p-table td { padding: 3px 6px; border: 1px solid var(--line); vertical-align: middle; }
+.p-table td.lbl { background: var(--pale-gray); font-weight: 700; width: 18%; }
+.p-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.p-table td.warn-num { color: var(--bad); font-weight: 700; text-align: right; }
+.p-table td.gold { background: var(--pale-gold); font-weight: 700; }
+.pri-badge {
+  display: inline-block; background: var(--navy); color: #fff;
+  border-radius: 3px; padding: 1px 6px; font-size: 7.6pt; font-weight: 700;
+}
+.pri-badge.p1 { background: var(--gold); color: var(--navy); }
+.tile-row { display: flex; gap: 6px; }
+.tile {
+  flex: 1; border: 1px solid var(--line); border-radius: 5px;
+  padding: 6px 8px 5px; background: var(--pale-gray);
+}
+.tile .k { font-size: 6.6pt; color: var(--ink-soft); line-height: 1.35; min-height: 18px; }
+.tile .v { font-size: 11pt; font-weight: 700; color: var(--navy); line-height: 1.25; margin-top: 1px; }
+.tile .j { font-size: 7.2pt; font-weight: 700; }
+.chart-box { border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px 1px; margin-top: 2px; }
+.chart-title { font-size: 8.5pt; font-weight: 700; color: var(--navy); margin: 2px 0 2px 2px; }
+.chart-note { font-size: 7.2pt; color: var(--ink-soft); margin: 2px 2px 4px; }
+.pie-row { display: flex; gap: 10px; }
+.pie-col { flex: 1; }
+.p-comment {
+  font-size: 8pt; color: var(--ink); background: var(--pale-blue);
+  border-radius: 5px; padding: 6px 9px; margin-top: 4px; line-height: 1.6;
+}
+.p-policy {
+  background: var(--pale-gold); border: 1px solid var(--gold);
+  border-radius: 5px; padding: 6px 10px; font-size: 8.4pt; margin-top: 5px; line-height: 1.6;
+}
+.p-policy b { color: var(--navy); }
+.p-footer {
+  position: absolute; left: 13mm; right: 13mm; bottom: 8mm;
+  font-size: 6.6pt; color: var(--ink-soft);
+  border-top: 1px solid var(--line); padding-top: 4px; line-height: 1.5;
+}
+.p-pageno { position: absolute; right: 13mm; bottom: 4mm; font-size: 7pt; color: var(--ink-soft); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 7.5pt; color: var(--ink); margin: 2px 0 2px 4px; }
+.legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+
+/* ---- 印刷用CSS：A4提案書だけを出力 ---- */
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  body { background: #fff; }
+  .toolbar, #view-form { display: none !important; }
+  #view-preview { display: block !important; padding: 0; }
+  .sheet {
+    margin: 0; box-shadow: none;
+    width: 210mm; height: 296mm;
+    page-break-after: always;
+  }
+  .sheet:last-child { page-break-after: auto; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+
+<!-- ============================================================
+     画面の骨組み（ツールバー / 入力ビュー / A4プレビュー）
+     ============================================================ -->
+<div class="toolbar">
+  <h1>わたしの<span>資産づくり</span>プランメーカー</h1>
+  <button class="tb-btn active" id="btn-view-form" onclick="switchView('form')">✏️ 入力フォーム</button>
+  <button class="tb-btn" id="btn-view-preview" onclick="switchView('preview')">📄 A4プレビュー</button>
+  <button class="tb-btn primary" onclick="doPrint()">🖨 PDFに保存 / 印刷</button>
+  <div class="tb-spacer"></div>
+  <button class="tb-btn" onclick="exportJson()">💾 保存(ファイル)</button>
+  <button class="tb-btn" onclick="document.getElementById('import-file').click()">📂 読込</button>
+  <button class="tb-btn" onclick="resetAll()">↺ リセット</button>
+  <input type="file" id="import-file" accept=".json" style="display:none" onchange="importJson(event)">
+  <span class="tb-note">入力は自動保存されます</span>
+</div>
+
+<div id="view-form">
+  <div class="form-card">
+    <div class="step-nav" id="step-nav"></div>
+    <div class="step-body" id="step-body"></div>
+    <div class="step-footer">
+      <button class="nav-btn" id="btn-prev" onclick="gotoStep(currentStep-1)">← 前へ</button>
+      <button class="nav-btn next" id="btn-next" onclick="gotoStep(currentStep+1)">次へ →</button>
+    </div>
+  </div>
+  <div class="side-card">
+    <h2>リアルタイム診断</h2>
+    <div class="stat-grid" id="side-stats"></div>
+    <div class="side-note">入力すると診断が自動更新されます。すべてのステップを入力後、「A4プレビュー」でプランを確認し、「PDFに保存」を押してください。</div>
+  </div>
+</div>
+
+<div id="view-preview">
+  <div class="sheet" id="page1"></div>
+  <div class="sheet" id="page2"></div>
+  <div class="sheet" id="page3"></div>
+  <div class="sheet" id="page4"></div>
+</div>
+
+<script>
+/* ============================================================
+   ① ★CONFIG（設定ゾーン）── プログラム知識なしで編集OK
+   ------------------------------------------------------------
+   ★ 文言・入力項目・判定ラベル・提案書の定型文はすべてここ。
+   - 3つのお金を変える: CONFIG.goals（名称・問いかけ・初期値・優先順位）
+   - 項目を増やす: steps の fields に1行追加（key は英数字で重複不可）
+   - 文言を変える: texts の文字列を書き換え
+   - {name} のような {…} は計算結果が自動で差し込まれます
+   ============================================================ */
+const CONFIG = {
+
+  app: {
+    title: 'わたしの資産づくりプラン',
+    subtitle: '自立する女性のための試算資料｜あなたがこれから準備したい「3つのお金」を、優先順位に沿って形にしていきます',
+    advisorLabel: '担当',
+  },
+
+  /* ---- あなたがこれから準備したい「3つのお金」 ----
+     名称・問いかけ文・初期値はここで編集。pri は初期の優先順位（1〜3）。
+     入力STEP1・提案書のヒアリング表・目的別配分のすべてに自動反映されます。 */
+  goals: [
+    { key: 'mirai',   name: '子どもの未来資金',
+      question: '子どもの進学や夢を応援するために、いつまでにいくら準備したいですか？',
+      amount: 3000000, years: 15, pri: '1',
+      helpAmount: 'お子さまがいない場合や対象外の場合は0のままでOK' },
+    { key: 'jiritsu', name: 'わたしの自立資金',
+      question: '自分の収入や資産で、人生の選択肢を持つために、いくら確保したいですか？',
+      amount: 5000000, years: 20, pri: '2',
+      helpAmount: '転職・独立・住まいなど、選択肢を持つためのお金' },
+    { key: 'jiyu',    name: 'わたしの自由資金',
+      question: '誰かに使い道を説明しなくても、自分の意思で使えるお金を、いつまでにいくらつくりたいですか？',
+      amount: 1000000, years: 5, pri: '3',
+      helpAmount: '旅行・学び・ごほうびなど、理由のいらないお金' },
+  ],
+
+  /* ---- 入力ステップと項目定義 ----
+     type: text / date / money(円・カンマ自動) / number / percent(％で入力) / select / textarea
+     ※ STEP1「3つのお金」の入力欄は CONFIG.goals から自動生成されます */
+  steps: [
+    {
+      title: '3つのお金',
+      desc: 'はじめに、あなたがこれから準備したい「3つのお金」を確認します。金額も優先順位も、あとから何度でも見直せます。対象外のものは0のままで大丈夫です。',
+      goalHearing: true,
+      fields: [],  // CONFIG.goals から自動生成（CONFIG直後の生成コード参照）
+    },
+    {
+      title: 'お客様情報',
+      desc: 'ご本人の基本情報を入力してください（すべて初期値のままでも試算できます）。',
+      fields: [
+        { key: 'name',        label: 'お客様名',   type: 'text',   default: '高橋 美咲' },
+        { key: 'meetingDate', label: '面談日',     type: 'date',   default: 'today' },
+        { key: 'advisor',     label: '担当者名',   type: 'text',   default: '' },
+        { key: 'age',         label: 'ご年齢',     type: 'number', unit: '歳', default: 32 },
+        { key: 'workStyle',   label: '働き方',     type: 'select',
+          options: ['会社員','公務員','自営業・フリーランス','パート・アルバイト','経営者'], default: '会社員' },
+        { key: 'household',   label: '暮らし方',   type: 'select',
+          options: ['ひとり暮らし','実家暮らし','家族と同居'], default: 'ひとり暮らし',
+          help: '支出の見直しの前提として使います' },
+        { key: 'netIncome',   label: '手取り月収', type: 'money', unit: '円/月', default: 230000,
+          help: '賞与を除く、毎月の手取り額の目安' },
+        { key: 'hearingMemo', label: '面談メモ（提案書に掲載されます）', type: 'textarea', wide: true, default: '',
+          help: 'お客様の言葉・想い・3つのお金への気持ちなど' },
+      ],
+    },
+    {
+      title: 'いまの資産',
+      desc: 'ご自身名義の資産の現状を入力してください。正確でなくても、だいたいの金額で大丈夫です。',
+      fields: [
+        { key: 'cash',      label: '預貯金',           type: 'money', unit: '円', default: 1500000,
+          help: '普通預金・定期預金など、すぐ使えるお金の合計' },
+        { key: 'yenAssets', label: '円建ての運用資産', type: 'money', unit: '円', default: 500000,
+          help: '投資信託・株式・社債など（円建て）。なければ0のまま' },
+        { key: 'fxAssets',  label: '外貨建ての資産',   type: 'money', unit: '円換算', default: 0,
+          help: '外貨預金・外貨建て保険・海外積立など。なければ0のまま' },
+        { key: 'curSaving', label: '毎月貯蓄に回せている額', type: 'money', unit: '円/月', default: 20000,
+          help: '先取り貯蓄・積立など、実績ベースで' },
+      ],
+    },
+    {
+      title: 'じぶん支出の見直し',
+      desc: 'ご自身の支出だけを対象にします。ヒアリング時は左列「現状」のみでOK。右列「見直し後」はご提案時に、固定費（通信・サブスク等）を中心に無理のない範囲で一緒に調整します。楽しみのための支出は無理に削りません。項目の追加・初期値の変更は CONFIG.livingItems で。',
+      livingReview: true,
+      fields: [],  // CONFIG.livingItems から自動生成（CONFIG直後の生成コード参照）
+    },
+    {
+      title: '積立プラン',
+      desc: '支出の見直しで生まれた財源をどう育てるかを設計すると、3つのお金への配分と達成見込みが自動計算されます。積立は外貨建て（海外積立等）での運用を想定しています。',
+      fields: [
+        { key: 'newSaving',  label: '積立の上乗せ額', type: 'money', unit: '円/月', default: 5000,
+          help: '見直し財源・現状ペースとは別に上乗せする額。0でもOK' },
+        { key: 'lumpInvest', label: 'まとまった資金から運用に回す額', type: 'money', unit: '円', default: 500000,
+          help: 'すぐ使う予定のない分だけ。生活費6ヶ月分は預貯金に残すのが目安' },
+        { key: 'yieldNew',   label: '想定利回り（積立・運用分）', type: 'percent', unit: '%/年', default: 4.0,
+          help: '長期・分散の外貨建て積立を想定した利回り例' },
+        { key: 'yieldCur',   label: '現状の利回り', type: 'percent', unit: '%/年', default: 0.5,
+          help: '預貯金のみなら0%のまま' },
+        { key: 'fxTarget',   label: '外貨資産の目標比率', type: 'percent', unit: '%', default: 50,
+          help: '円安・インフレへの備えとしての目安。ご意向に合わせて調整します' },
+        { key: 'fxWorry',    label: '円安・インフレへの不安', type: 'select',
+          options: ['大きい','やや大きい','小さい'], default: 'やや大きい' },
+      ],
+    },
+  ],
+
+  /* ---- 詳細設定（フォームに出さない前提値。必要なら steps に移動して入力可能にできます）---- */
+  advanced: {
+    delayYears: 3,         // 「先送りコスト」試算：積立開始を何年遅らせて比較するか
+    inflationRate: 0.02,   // 「実質価値の目減り」試算：想定物価上昇率（年）
+    inflationHorizon: 10,  // 同・試算年数
+  },
+
+  /* ---- 提案書の文言テンプレート（{…} は自動差し込み）----
+     すべて「目安」「試算」「可能性」ベースの表現に統一しています。
+     文言を強めたり弱めたりしたい場合はここだけ編集してください。 */
+  texts: {
+
+    /* 判定ラベル（診断タイルとコメントに表示。bad/warn/good の3段階） */
+    judgeGoal: { bad: '目標に届かない試算', warn: 'あと一歩', good: '達成見込み' },
+    judgeFx:   { bad: '円に偏りが大きめ', warn: '円にやや偏り', good: 'バランス良好' },
+
+    purposeLine: '最優先：{topGoal}（{topTarget}・{topYears}年後まで）／円安・インフレへの不安：{fxWorry}',
+
+    /* 3つのお金のヒアリング表（1ページ目） */
+    goalsIntro: 'ご面談でおうかがいした、あなたがこれから準備したい3つのお金です。このシートは、この3つを優先順位に沿って形にしていくための設計図です。',
+
+    /* 現状診断サマリーの下に表示する「確認ポイント × そのまま続けた場合 × 改善の方向性」の行。
+       該当する項目だけが自動で表示されます。 */
+    pairs: {
+      pace: { issue: '3つのお金に必要な積立は合計 月{requiredM}ですが、現状のペースは月{curSaving}です',
+              stake: 'このままでは月{shortM}分の準備が進まず、優先順位の低いお金から順に「間に合わない」可能性があります',
+              fix:   'じぶん支出の見直し（月{livingSaved}）と上乗せで月{proposalSavingM}を確保し、優先順位に沿って配分するプランをご提案します（詳細は4章）' },
+      fx:   { issue: '資産が円に偏っている可能性があります（円資産比率 約{yenRate}）',
+              stake: 'インフレ・円安が進むと、額面は減らなくても「買える量」＝実質的な購買力が目減りしていく可能性があります',
+              fix:   '毎月の積立を外貨建てで行うことで、資産の一部を目標比率（{fxTarget}）に向けて少しずつ移していく方法があります' },
+      none: { issue: '現時点で、3つのお金の準備・資産バランスに大きな不足は見られません',
+              stake: 'ただし転職・住まいの変化・大きな出費などで状況は変わります',
+              fix:   'ライフイベントに合わせて、年1回程度の定期確認をおすすめします' },
+    },
+
+    /* 優先順位に基づく目的別つみたてプラン（2ページ目・このシートの中心） */
+    allocation: {
+      title: '4. 優先順位に基づく、目的別つみたてプラン',
+      intro: '毎月の積立（月{proposalSavingM}）と一時金（{lumpInvest}）を、優先順位の高いお金から順に配分しました。' +
+        '既存の預貯金・円建て資産は、生活の土台・予備費として温存する前提の保守的な試算です。',
+      colHeads: ['優先順位', '準備したいお金', '目標額・いつまで', '必要積立（月）', 'ご提案の配分（月）', '到達見込み（試算）'],
+      lumpNote: '※一時金 {lumpInvest} は優先順位の高い順に充当：{lumpDetail}',
+      commentAllFunded: '3つのお金に必要な積立をすべて配分したうえで、月{surplusM}の余力が残る試算です。' +
+        '余力は最優先の「{topGoal}」の前倒しや、想定外の出費への備えに回すことができます。',
+      commentJustFunded: '毎月の財源で、3つのお金に必要な積立をちょうど配分できる試算です。まずこの配分で始め、半年〜1年ごとに進み具合を確認していきます。',
+      commentShort: '現在の財源では「{unfundedNames}」への配分が不足する試算です。' +
+        '優先順位の高いお金から確実に準備する、という考え方は変えずに、' +
+        '「期限を延ばす」「目標額を調整する」「財源を増やす」の3つの方法をご一緒に検討します。',
+      noGoals: '3つのお金の目標額が未設定です。STEP1で目標額と期限を入力すると、優先順位に基づく配分が自動計算されます。',
+      note: '※必要積立（月）は、想定利回り{yieldNew}で期限までに目標額へ届くために必要な月額の試算です。到達見込みは配分した積立・一時金のみで計算しています。',
+    },
+
+    /* 資産構成ドーナツ横のコメント */
+    assetComment: '総資産 {totalAssets} のうち円資産が約 {yenRate}（{fxJudge}）。' +
+      '外貨建て資産は約 {fxRate} で、仮に目標を {fxTarget} とした場合、{fxShortage} 程度の積み増しが検討の目安になります。' +
+      '円で持つ安心と、円だけで持つリスクは別物です。一度に動かす必要はなく、外貨建ての積立で少しずつ整える方法があります。',
+
+    /* 提案の考え方（4ページ目下部のボックス） */
+    policyBox: '<b>ご提案の考え方</b>｜このシートの出発点は、金融商品ではなく「あなたがこれから準備したい3つのお金」です。' +
+      '資産づくりの原則は「我慢して削る」ではなく「満足度が変わらない固定費から見直す」こと、そして「先に取り分けて、残りで暮らす」仕組みをつくること。' +
+      '見直しで生まれる財源（月{livingSaved}程度の可能性）を外貨建ての積立に回し、優先順位の高いお金から確実に準備していきます。' +
+      '誰かに頼る前提ではなく、じぶんの収入でじぶんの未来を選べる状態をつくること——一度にすべてを変える必要はありません。' +
+      'まず小さく始めて、続けながら整えていきましょう。次回の見直しは半年〜1年後、または転職・住まいの変化・大きな出費の前が目安です。',
+
+    /* 資産推移グラフの注記 */
+    cfNote: '※本グラフは資産全体（既存資産を含む）の推移を、利回り（現状 {yieldCur} / 積立・運用分 {yieldNew}）が毎年一定と仮定して機械的に試算したものです。' +
+      '目標ラインは3つのお金の合計額（期限は目安として最長の目標に合わせて表示）。将来の資産額を予測・保証するものではなく、為替変動は考慮していません。',
+
+    diagnosisIntro: '下の表は、現状の確認ポイント・そのまま続けた場合に見込まれる影響・改善の方向性をセットで整理したものです。いずれも試算に基づく目安です。',
+
+    /* なぜ「今」か ── 先送りのコスト試算（3ページ目） */
+    whyNow: {
+      title: '7. なぜ「今」始めるのか ── そのまま続けた場合のコスト試算',
+      intro: '始めるのを先に延ばすことにも、見えにくいコストがあります。現状をそのまま続けた場合に見込まれる影響を試算しました。',
+      colHeads: ['変えない場合に起こりうること', '影響の試算', '試算の内訳・考え方'],
+      rows: {
+        living:{ label: '支出の中の「削れる固定費」が続く可能性',
+                 cost:  '{goalYears}年間の累計 約{livingOverpay}',
+                 detail:'見直し後との差額 月{livingSaved} が {goalYears}年間（最長の目標期間）続いた場合の累計（この間、3つのお金には回りません）' },
+        infl:  { label: '預貯金のままのお金の実質価値の目減り',
+                 cost:  '{inflationHorizon}年後の実質価値 約{cashReal}（▲{cashErosion}）',
+                 detail:'物価上昇や円安が年{inflationRate}%相当で続いた場合、現在の預貯金 {cashNow} で買えるものが少しずつ減っていきます' },
+        delay: { label: '積立開始を{delayYears}年遅らせた場合',
+                 cost:  '{goalYears}年後の資産差 ▲{delayCost}',
+                 detail:'同じ月額（{proposalSavingM}）を積み立てても、開始時期の差がそのまま複利の差になります' },
+      },
+      comment: '「いつか」ではなく「今」をおすすめする最大の理由は、時間そのものが複利の味方になるからです。' +
+        '{name}様の最優先「{topGoal}」の実現に向けて、まず月{proposalSavingM}の仕組みづくりから始める方法をご提案します。',
+      note: '※いずれも一定の前提に基づく試算・目安であり、将来の物価上昇率・為替・運用成果を保証するものではありません。前提はご希望に応じて変更のうえ再試算できます。',
+    },
+
+    /* じぶん支出の見直し（提案書3ページ目・項目は CONFIG.livingItems で編集） */
+    livingReview: {
+      title: '6. じぶん支出の見直し ── 我慢ではなく「固定費」から',
+      intro: '節約で我慢を増やすのではなく、満足度が変わりにくい固定費（通信・サブスク等）から見直すのが原則です。一度の手続きで削減が自動的に続き、そのまま3つのお金の財源になります。',
+      comment: 'じぶん支出の見直しで月 {livingSaved}（年間 {livingSavedY}）の財源が生まれる試算です。' +
+        '美容やおつきあいなど、あなたらしさ・楽しみのための支出は無理に削らず、「使っていないもの・割高な契約」だけを整理しています。' +
+        'この財源は我慢によるものではないため、長続きしやすいのが特長です。',
+      note: '※見直し後の金額は目安です。ご面談で一緒にご確認のうえ、無理のない水準で確定します。',
+    },
+
+    /* 毎月の積立の内訳（4ページ目の帯グラフ） */
+    breakdown: {
+      title: '9. 毎月の積立の内訳 ── 3つの財源で無理なく',
+      intro: '毎月の積立は「いまのペース」「支出見直しで生まれる財源」「上乗せ」の3つでできています。' +
+        '生活を切り詰めるのではなく、すでにある流れを整えることが中心です。',
+      labels: {
+        pace:  '① いまのペース',
+        living:'② 支出見直しの財源',
+        extra: '③ 上乗せ',
+        total: '毎月の積立 合計',
+      },
+      note: '※①は現在すでに貯蓄に回せている額、②は支出見直しで生まれる差額、③はご自身の判断で上乗せする分です。',
+    },
+
+    /* 知っておきたい注意点（4ページ目）── 外貨建て・海外積立の検討では実務上必須の論点 */
+    caution: {
+      title: '10. 外貨建て・海外の積立を検討する際に知っておきたいこと',
+      intro: '外貨建ての資産づくりを安心して続けるために、あらかじめ知っておきたいポイントです。契約前に商品説明書・契約条件を必ずご確認ください。',
+      rows: [
+        { label: '為替リスク',
+          body: '外貨建て資産は、為替レートの変動により円換算の価値が増減します。毎月の積立で購入時期を分散する・受取時期の選択肢を持つ・長期で続けることで、影響をならしていく考え方があります。' },
+        { label: '中途解約・引き出しの制限',
+          body: '海外の積立商品には、開始から一定期間の解約控除（早期解約時の目減り）や引き出し制限が設けられているものが多くあります。期限の近い「わたしの自由資金」などは流動性の高い置き場所と組み合わせ、無理なく続けられる月額で設計することが大切です。' },
+        { label: '費用とサポート',
+          body: '手数料の体系、運用報告や各種手続きの言語、日本語サポートの有無・窓口を契約前にご確認ください。長く付き合う商品ほど、続けやすさが重要です。' },
+        { label: '国内制度との違い',
+          body: '海外の金融商品は、国内の契約者保護制度の対象外となる場合があります。仕組みとリスクをご理解のうえ、預貯金・円建て資産と組み合わせた「資産全体の一部」として活用する方法をご一緒に検討します。' },
+      ],
+    },
+
+    /* 試算表の下に必ず表示する注意書き */
+    simNote: '※上記はいずれもご入力条件に基づく試算（シミュレーション）であり、税金・手数料・為替変動は考慮していません。' +
+      '運用成果を保証するものではなく、金融商品には元本割れの可能性があります。',
+
+    disclaimer: '免責｜本資料は概算のライフプランニング試算資料であり、特定の金融商品の勧誘を目的とするものではありません。' +
+      '運用利回りは将来の成果を保証するものではなく、金融商品には元本割れの可能性があります。' +
+      '外貨建て資産は為替変動により円換算額が増減します。海外の金融商品は国内の制度と仕組みが異なる場合があるため、' +
+      '最終判断の前に商品説明書・契約条件・税務上の取扱いを必ずご確認ください。',
+  },
+
+  /* ---- グラフ配色（変更時はコントラスト・色覚多様性の再確認推奨）---- */
+  chartColors: {
+    current: '#B42318',   // 現状ペース
+    proposal: '#2F6B6D',  // 提案プラン
+    target: '#C9A15A',    // 目標ライン
+    cash: '#2F6B6D',      // 資産構成：預貯金
+    yenInv: '#7FA8A9',    // 資産構成：円建て運用資産
+    fx: '#C9A15A',        // 資産構成：外貨建て資産
+    srcPace: '#2F6B6D',   // 積立内訳① いまのペース
+    srcLiving: '#2F9E77', // 積立内訳② 支出見直し
+    srcExtra: '#C9A15A',  // 積立内訳③ 上乗せ
+  },
+};
+
+/* ---- じぶん支出の見直し項目（★プログラム知識なしで編集OK）----
+   ここを増減すると入力STEP・提案書の表・合計計算のすべてに自動反映されます。
+   cur: 現状の初期値 / next: 見直し後の初期値（円/月）
+   ※このアプリでは「ご自身の支出」だけを扱います（世帯の生活費は対象外） */
+CONFIG.livingItems = [
+  { key: 'housing', label: '住まい（家賃・管理費）',   cur: 70000, next: 70000,
+    helpNew: '暮らしの土台なので無理に削りません' },
+  { key: 'utility', label: '水道光熱費',               cur: 10000, next: 9000,
+    helpNew: '電力・ガス会社の切替例' },
+  { key: 'telecom', label: '通信費（スマホ・ネット）', cur: 9000,  next: 4000,
+    helpNew: '格安プランへの変更例' },
+  { key: 'subs',    label: 'サブスク・アプリ課金',     cur: 6000,  next: 3000,
+    helpNew: '使っていないものの解約' },
+  { key: 'beauty',  label: '美容・コスメ・ネイル',     cur: 15000, next: 13000,
+    helpNew: '回数や優先度の整理だけ。楽しみは残します' },
+  { key: 'fashion', label: '被服・ファッション',       cur: 15000, next: 12000,
+    helpNew: 'セール・フリマ活用の例' },
+  { key: 'cafe',    label: '外食・カフェ',             cur: 20000, next: 18000 },
+  { key: 'social',  label: '交際費・おつきあい',       cur: 15000, next: 15000,
+    helpNew: '人とのつながりは削りません' },
+];
+
+// STEP「3つのお金」の入力欄を CONFIG.goals から自動生成
+// （問いかけカード＋目標額・いつまで・優先順位。ステップが見つからなくても起動を止めない）
+(function () {
+  const goalStep = CONFIG.steps.find(st => st.goalHearing);
+  if (!goalStep) { console.error('goalHearing ステップが見つかりません（CONFIG.steps を確認）'); return; }
+  goalStep.fields = CONFIG.goals.flatMap(g => ([
+    { type: 'note', title: g.name, body: g.question },
+    { key: g.key + 'Amount', label: g.name + '：目標額', type: 'money',  unit: '円',   default: g.amount, help: g.helpAmount },
+    { key: g.key + 'Years',  label: 'いつまでに',        type: 'number', unit: '年後', default: g.years },
+    { key: g.key + 'Pri',    label: '優先順位',          type: 'select', options: ['1','2','3'], default: g.pri,
+      help: '同じ順位が複数ある場合は、上に書かれたお金を先に配分します' },
+  ]));
+})();
+
+// STEP「じぶん支出の見直し」の入力欄を livingItems から自動生成（現状＝左列 / 見直し後＝右列）
+(function () {
+  const livingStep = CONFIG.steps.find(st => st.livingReview);
+  if (!livingStep) { console.error('livingReview ステップが見つかりません（CONFIG.steps を確認）'); return; }
+  livingStep.fields = CONFIG.livingItems.flatMap(it => ([
+    { key: it.key + 'Cur', label: it.label + '（現状）',     type: 'money', unit: '円/月', default: it.cur,  help: it.helpCur },
+    { key: it.key + 'New', label: it.label + '（見直し後）', type: 'money', unit: '円/月', default: it.next, help: it.helpNew },
+  ]));
+})();
+
+/* ============================================================
+   ② ▲計算ロジック ── 変更には JS の編集が必要（開発者向け）
+   ------------------------------------------------------------
+   前版から流用: 外貨比率診断 / 資産全体の推移 / FV / 先送り・インフレ試算
+   このアプリ独自: 3つのお金の優先順位配分
+     1. 一時金を優先順位の高い順に、目標の現在価値まで充当
+     2. 残り目標に必要な積立月額を計算し、毎月の財源を高い順に配分
+     3. 目的ごとに達成率・到達見込み年齢を試算
+   ※既存の預貯金・円建て資産は生活の土台・予備費として温存する前提
+     （目的別配分には充当しない保守的な試算。資産全体の推移グラフには含む）
+   ============================================================ */
+
+// メインの再計算：state（入力値）→ model（提案書に表示する全数値）
+function compute(s) {
+  const A = CONFIG.advanced;
+
+  // --- 派生値：じぶん支出合計（項目別入力から）---
+  const livCur = CONFIG.livingItems.reduce((a, it) => a + (Number(s[it.key + 'Cur']) || 0), 0); // 支出（現状）
+  const livNew = CONFIG.livingItems.reduce((a, it) => a + (Number(s[it.key + 'New']) || 0), 0); // 支出（見直し後）
+  const livingSaved = Math.max(livCur - livNew, 0); // 見直しで生まれる月次財源
+
+  const curSaving = Number(s.curSaving) || 0;
+  const newSaving = Number(s.newSaving) || 0;
+  const proposalSavingM = curSaving + livingSaved + newSaving; // 提案後の毎月ペース
+  const cash = Number(s.cash) || 0;
+  const yenAssets = Number(s.yenAssets) || 0;
+  const fxAssets = Number(s.fxAssets) || 0;
+  const totalNow = cash + yenAssets + fxAssets;
+  const lump = Math.min(Number(s.lumpInvest) || 0, cash); // 運用に回すのは預貯金の範囲まで
+  const rM = s.yieldNew / 12;
+
+  // --- 3つのお金：優先順位に基づく配分 ---
+  const goals = CONFIG.goals
+    .map((g, idx) => ({
+      key: g.key, name: g.name, question: g.question, idx,
+      target: Number(s[g.key + 'Amount']) || 0,
+      years: Math.max(Math.round(Number(s[g.key + 'Years']) || 1), 1),
+      pri: Number(s[g.key + 'Pri']) || 9,
+    }))
+    .filter(g => g.target > 0)
+    .sort((a, b) => a.pri - b.pri || a.idx - b.idx);  // 同順位は CONFIG.goals の並び順
+
+  let remLump = lump, remM = proposalSavingM;
+  goals.forEach(g => {
+    const n = g.years * 12;
+    const fac = rM > 0 ? (Math.pow(1 + rM, n) - 1) / rM : n;      // 積立の年金終価係数（月次）
+    const growth = Math.pow(1 + s.yieldNew, g.years);              // 一時金の複利成長
+    // 1) 一時金を目標の現在価値まで充当（優先順位の高い順）
+    const needPV = growth > 0 ? g.target / growth : g.target;
+    g.lumpAlloc = Math.round(Math.min(remLump, needPV));
+    remLump -= g.lumpAlloc;
+    // 2) 残り目標に必要な積立月額（100円単位で切り上げ）
+    const remTarget = Math.max(g.target - g.lumpAlloc * growth, 0);
+    g.needM = fac > 0 ? Math.ceil(remTarget / fac / 100) * 100 : 0;
+    g.allocM = Math.min(remM, g.needM);
+    remM -= g.allocM;
+    // 3) 達成率と到達見込み（配分した積立・一時金のみで試算）
+    g.fv = Math.round(g.lumpAlloc * growth + g.allocM * fac);
+    g.rate = g.target ? g.fv / g.target : 0;
+    g.reach = null;
+    let bal = g.lumpAlloc;
+    for (let t = 1; t <= g.years; t++) {
+      bal = bal * (1 + s.yieldNew) + g.allocM * 12 * (1 + s.yieldNew / 2);
+      if (bal >= g.target) { g.reach = s.age + t; break; }
+    }
+    // 到達年の年次近似は積立FVよりわずかに保守的なため、達成率100%以上なら期限年を到達見込みとする
+    if (!g.reach && g.rate >= 1) g.reach = s.age + g.years;
+  });
+  const JG = CONFIG.texts.judgeGoal;
+  const judgeOf = r => r >= 1 ? { t: JG.good, c: 'good' } : r >= 0.7 ? { t: JG.warn, c: 'warn' } : { t: JG.bad, c: 'bad' };
+  goals.forEach(g => { g.judge = judgeOf(g.rate); });
+
+  const totalTarget = goals.reduce((a, g) => a + g.target, 0);
+  const requiredM = goals.reduce((a, g) => a + g.needM, 0);       // 3つ合計の必要積立月額
+  const allocSum = goals.reduce((a, g) => a + g.allocM, 0);
+  const surplusM = Math.max(proposalSavingM - allocSum, 0);        // 配分後の余力
+  const shortM = Math.max(requiredM - curSaving, 0);               // 現状ペースに対する不足月額
+  const fundedCount = goals.filter(g => g.rate >= 1).length;
+  const activeCount = goals.length;
+  const overallJudge = activeCount === 0 ? { t: '目標未設定', c: 'warn' }
+    : fundedCount === activeCount ? { t: 'すべて達成見込み', c: 'good' }
+    : fundedCount > 0 ? { t: '一部あと一歩', c: 'warn' } : { t: '見直しが必要', c: 'bad' };
+  const topGoal = goals[0] || null;
+  const years = activeCount ? Math.max(...goals.map(g => g.years)) : 10;  // 推移グラフ等の期間＝最長の目標期間
+
+  // --- 外貨資産比率の診断 ---
+  const yenRate = totalNow ? (cash + yenAssets) / totalNow : 1;
+  const fxRate = totalNow ? fxAssets / totalNow : 0;
+  const JF = CONFIG.texts.judgeFx;
+  const fxJudge = yenRate >= 0.8 ? { t: JF.bad, c: 'bad' } : yenRate >= 0.6 ? { t: JF.warn, c: 'warn' } : { t: JF.good, c: 'good' };
+  const fxShortage = Math.max(0, totalNow * (Number(s.fxTarget) || 0) - fxAssets);
+
+  // --- 資産全体の推移（現状ペース vs 提案プラン）---
+  //   現状: 預貯金に毎月curSaving・運用資産（円建て＋外貨建て）はyieldCurで推移
+  //   提案: 一時金lumpを外貨建て運用へ移し、毎月proposalSavingMを外貨建て積立（yieldNew）へ
+  const ages = [], balCur = [], balNew = [];
+  let cashC = cash, invC = yenAssets + fxAssets;
+  let cashN = cash - lump, yenInvN = yenAssets, fxN = fxAssets + lump;
+  ages.push(s.age); balCur.push(totalNow); balNew.push(totalNow);
+  for (let i = 1; i <= years; i++) {
+    cashC += curSaving * 12;
+    invC = Math.round(invC * (1 + s.yieldCur));
+    yenInvN = Math.round(yenInvN * (1 + s.yieldCur));
+    // 年間の積立は年央投入として利回りを半分だけ適用（月次積立の近似）
+    fxN = Math.round(fxN * (1 + s.yieldNew) + proposalSavingM * 12 * (1 + s.yieldNew / 2));
+    ages.push(s.age + i); balCur.push(cashC + invC); balNew.push(cashN + yenInvN + fxN);
+  }
+  const endCur = balCur[balCur.length - 1];
+  const endNew = balNew[balNew.length - 1];
+
+  // --- 積立・一括の将来価値（最長の目標期間で試算）---
+  const n = years * 12;
+  const fvSaving = rM > 0 ? proposalSavingM * (Math.pow(1 + rM, n) - 1) / rM : proposalSavingM * n;
+  const fvLump = lump * Math.pow(1 + s.yieldNew, years);
+
+  // --- なぜ「今」か：先送り・現状維持のコスト試算 ---
+  const delayN = Math.max(years - A.delayYears, 0) * 12;
+  const fvSavingDelayed = rM > 0 ? proposalSavingM * (Math.pow(1 + rM, delayN) - 1) / rM : proposalSavingM * delayN;
+  const cashRealValue = Math.round(cash / Math.pow(1 + A.inflationRate, A.inflationHorizon));
+  const whyNow = {
+    delayCost: Math.max(Math.round(fvSaving - fvSavingDelayed), 0), // 積立開始をdelayYears年遅らせた場合の資産差
+    livingOverpayTotal: Math.round(livingSaved * 12 * years),       // 固定費を見直さない場合の累計
+    cashReal: cashRealValue,                                        // 預貯金のinflationHorizon年後の実質価値
+    cashErosion: Math.max(cash - cashRealValue, 0),
+  };
+
+  return {
+    s, totalNow, livCur, livNew, livingSaved,
+    curSaving, newSaving, proposalSavingM, lump,
+    goals, totalTarget, requiredM, allocSum, surplusM, shortM,
+    fundedCount, activeCount, overallJudge, topGoal, years,
+    yenRate, fxRate, fxJudge, fxShortage,
+    cf: { ages, balCur, balNew, endCur, endNew },
+    fvSaving, fvLump, whyNow,
+  };
+}
+
+/* ============================================================
+   ③ ▲アプリ本体（フォーム生成・プレビュー生成・SVGグラフ）
+   ── レイアウト構成・グラフ形状の変更には JS の編集が必要
+   ※文言・項目・色だけなら ①CONFIG の編集で足ります
+   ============================================================ */
+const LS_KEY = 'jiritsu-plan-draft-v2';  // 単一目標版（v1）とは保存領域を分離
+let state = {};
+let currentStep = 0;
+
+// ---- ユーティリティ ----
+const $ = id => document.getElementById(id);
+const comma = n => Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const yen = n => (n < 0 ? '-¥' : '¥') + comma(n);
+const man = n => (n < 0 ? '-' : '') + comma(n / 10000) + '万円';
+const pct = n => (Math.round(n * 1000) / 10) + '%';
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const interp = (tpl, map) => tpl.replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+
+function allFields() { return CONFIG.steps.flatMap(st => st.fields); }
+
+function defaultState() {
+  const st = {};
+  allFields().forEach(f => {
+    if (f.type === 'note' || !f.key) return;  // 問いかけカードは入力値を持たない
+    let v = f.default;
+    if (f.type === 'date' && v === 'today') {
+      const d = new Date();
+      v = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    if (f.type === 'percent') v = (Number(v) || 0) / 100;
+    st[f.key] = v;
+  });
+  return st;
+}
+
+// ---- フォーム描画 ----
+function renderStepNav() {
+  $('step-nav').innerHTML = CONFIG.steps.map((st, i) =>
+    `<div class="step-tab ${i === currentStep ? 'active' : ''} ${i < currentStep ? 'done' : ''}" onclick="gotoStep(${i})">
+       <span class="num">${i + 1}</span>${esc(st.title)}</div>`).join('');
+}
+
+function renderStepBody() {
+  const st = CONFIG.steps[currentStep];
+  const rows = st.fields.map(f => {
+    if (f.type === 'note') {
+      return `<div class="field wide"><div class="fund-note">
+        <div class="fn-t">${esc(f.title)}</div>
+        <div class="fn-q">${esc(f.body)}</div></div></div>`;
+    }
+    const v = state[f.key];
+    let input;
+    if (f.type === 'select') {
+      input = `<select data-key="${f.key}">${f.options.map(o =>
+        `<option value="${esc(o)}"${String(v) === String(o) ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    } else if (f.type === 'textarea') {
+      input = `<textarea data-key="${f.key}" rows="3">${esc(v)}</textarea>`;
+    } else if (f.type === 'date') {
+      input = `<input type="date" data-key="${f.key}" value="${esc(v)}">`;
+    } else if (f.type === 'money') {
+      input = `<input type="text" inputmode="numeric" data-key="${f.key}" data-money value="${v === '' ? '' : comma(v)}">`;
+    } else if (f.type === 'percent') {
+      input = `<input type="number" step="0.1" data-key="${f.key}" data-percent value="${v === '' ? '' : Math.round(v * 1000) / 10}">`;
+    } else if (f.type === 'number') {
+      input = `<input type="number" data-key="${f.key}" value="${esc(v)}">`;
+    } else {
+      input = `<input type="text" data-key="${f.key}" value="${esc(v)}">`;
+    }
+    return `<div class="field${f.wide ? ' wide' : ''}">
+      <label>${esc(f.label)}</label>
+      <div class="input-row">${input}${f.unit ? `<span class="unit">${esc(f.unit)}</span>` : ''}</div>
+      ${f.type === 'money' ? `<div class="man-hint" data-hint="${f.key}">${manHint(v)}</div>` : ''}
+      ${f.help ? `<div class="help">${esc(f.help)}</div>` : ''}</div>`;
+  }).join('');
+  $('step-body').innerHTML =
+    `<h3 class="step-title">STEP ${currentStep + 1}｜${esc(st.title)}</h3>
+     <p class="step-desc">${esc(st.desc)}</p><div class="fields">${rows}</div>`;
+
+  $('step-body').querySelectorAll('[data-key]').forEach(el => {
+    el.addEventListener('input', onInput);
+    if (el.hasAttribute('data-money')) el.addEventListener('blur', e => {
+      const n = parseMoney(e.target.value); e.target.value = n === '' ? '' : comma(n);
+    });
+  });
+
+  $('btn-prev').disabled = currentStep === 0;
+  const last = currentStep === CONFIG.steps.length - 1;
+  $('btn-next').textContent = last ? '📄 A4プレビューへ' : '次へ →';
+  $('btn-next').className = 'nav-btn ' + (last ? 'pdf' : 'next');
+}
+
+function parseMoney(v) {
+  const n = parseFloat(String(v).replace(/[^0-9.-]/g, ''));
+  return isNaN(n) ? '' : n;
+}
+
+// 金額入力の下に「＝◯◯万円」の読み替えを表示（桁の入力ミス防止）
+function manHint(v) {
+  return (typeof v === 'number' && Math.abs(v) >= 10000) ? '＝ ' + man(v) : '&nbsp;';
+}
+
+function onInput(e) {
+  const el = e.target, key = el.dataset.key;
+  const f = allFields().find(x => x.key === key);
+  let v = el.value;
+  if (f.type === 'money') v = parseMoney(v) || 0;
+  else if (f.type === 'percent') v = (parseFloat(v) || 0) / 100;
+  else if (f.type === 'number') v = v === '' ? '' : parseFloat(v) || 0;
+  state[key] = v;
+  if (f.type === 'money') {
+    const h = document.querySelector(`[data-hint="${key}"]`);
+    if (h) h.innerHTML = manHint(v);
+  }
+  saveDraft();
+  renderSideStats();
+}
+
+function gotoStep(i) {
+  if (i >= CONFIG.steps.length) { switchView('preview'); return; }
+  currentStep = Math.max(0, Math.min(i, CONFIG.steps.length - 1));
+  try { renderStepNav(); renderStepBody(); }
+  catch (e) { showFatal('STEP ' + (currentStep + 1) + ' の描画', e); }
+}
+
+// 致命的な描画エラーを空白画面ではなく可視化する（原因はコンソールにも出力）
+function showFatal(where, e) {
+  console.error(where + 'でエラー:', e);
+  const body = document.getElementById('step-body');
+  if (body) body.innerHTML =
+    '<div style="padding:24px;color:#B42318;font-size:13px;line-height:1.9">' +
+    '⚠️ ' + esc(where) + 'でエラーが発生しました。<br>' +
+    '<code style="font-size:11px;background:#FEF3F2;padding:2px 6px;border-radius:4px">' + esc(e && e.message) + '</code><br>' +
+    '右上の「↺ リセット」で初期状態に戻せます。解決しない場合はブラウザのキャッシュをクリアして再読込してください。</div>';
+}
+
+// プレビュー描画の安全版（失敗しても白紙にせずエラーを表示）
+function safeRenderPreview() {
+  try { renderPreview(); }
+  catch (e) {
+    console.error('プレビュー描画エラー:', e);
+    const p1 = document.getElementById('page1');
+    if (p1) p1.innerHTML =
+      '<div style="padding:20mm;color:#B42318;font-size:12px;line-height:1.9">⚠️ 提案書の描画でエラーが発生しました：' +
+      esc(e && e.message) + '<br>入力フォームに戻り、入力値をご確認ください。</div>';
+  }
+}
+
+// ---- サイド診断 ----
+function renderSideStats() {
+  let m;
+  try { m = compute(state); } catch (err) { $('side-stats').innerHTML = ''; return; }
+  const jc = j => `j-${j.c}`;
+  $('side-stats').innerHTML = `
+    <div class="stat"><div class="k">3つのお金 合計目標</div><div class="v">${man(m.totalTarget)}</div>
+      <div class="j">${m.activeCount}つの目標</div></div>
+    <div class="stat"><div class="k">必要積立 合計（月・試算）</div><div class="v">${yen(m.requiredM)}</div></div>
+    <div class="stat"><div class="k">毎月のペース（現状）</div><div class="v">${yen(m.curSaving)}</div>
+      <div class="j ${m.shortM > 0 ? 'j-bad' : 'j-good'}">${m.shortM > 0 ? '月' + yen(m.shortM) + ' 不足' : '必要額を確保'}</div></div>
+    <div class="stat"><div class="k">見直しで生まれる月次財源（試算）</div><div class="v">${yen(m.livingSaved)}</div>
+      <div class="j j-good">年間 ${yen(m.livingSaved * 12)}</div></div>
+    <div class="stat"><div class="k">提案後の毎月ペース</div><div class="v">${yen(m.proposalSavingM)}</div>
+      <div class="j j-good">＋上乗せ ${yen(m.newSaving)}</div></div>
+    <div class="stat"><div class="k">達成見込みの目標（提案後）</div><div class="v">${m.fundedCount} / ${m.activeCount}</div>
+      <div class="j ${jc(m.overallJudge)}">${m.overallJudge.t}</div></div>
+    <div class="stat"><div class="k">外貨資産比率（現状）</div><div class="v">${pct(m.fxRate)}</div>
+      <div class="j ${jc(m.fxJudge)}">${m.fxJudge.t}・目標 ${pct(state.fxTarget)}</div></div>
+    <div class="stat"><div class="k">積立を${CONFIG.advanced.delayYears}年先送りした場合（試算）</div>
+      <div class="v">▲${man(m.whyNow.delayCost)}</div>
+      <div class="j j-warn">${esc(m.years)}年後の資産差＝今始める理由</div></div>`;
+}
+
+/* ---- SVGグラフ ---- */
+// 折れ線：最長目標年までの資産全体の推移（現状ペース vs 提案プラン）＋合計目標ライン
+function svgLineChart(cf, target) {
+  const C = CONFIG.chartColors;
+  const W = 700, H = 155, L = 62, R = 14, T = 12, B = 30;
+  const pw = W - L - R, ph = H - T - B;
+  const all = cf.balCur.concat(cf.balNew, [0, target]);
+  let min = Math.min(...all), max = Math.max(...all);
+  const pad = (max - min) * 0.06 || 1; max += pad; if (min < 0) min -= pad;
+  const x = i => L + pw * i / Math.max(cf.ages.length - 1, 1);
+  const y = v => T + ph * (1 - (v - min) / (max - min));
+  // 目盛り（万円）
+  const step = niceStep((max - min) / 4);
+  let grid = '', first = Math.ceil(min / step) * step;
+  for (let g = first; g <= max; g += step) {
+    grid += `<line x1="${L}" y1="${y(g)}" x2="${W - R}" y2="${y(g)}" stroke="#E4EAE9" stroke-width="1"/>` +
+      `<text x="${L - 6}" y="${y(g) + 3}" font-size="8.5" fill="#64716F" text-anchor="end">${comma(g / 10000)}</text>`;
+  }
+  // X軸（期間に応じて刻みを調整）
+  const span = cf.ages.length - 1;
+  const tick = span > 20 ? 5 : span > 10 ? 2 : 1;
+  let xt = '';
+  cf.ages.forEach((a, i) => { if ((a - cf.ages[0]) % tick === 0) xt +=
+    `<line x1="${x(i)}" y1="${T + ph}" x2="${x(i)}" y2="${T + ph + 4}" stroke="#98A2B3"/>` +
+    `<text x="${x(i)}" y="${T + ph + 14}" font-size="8.5" fill="#64716F" text-anchor="middle">${a}歳</text>`; });
+  const path = arr => arr.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join('');
+  // 合計目標ライン
+  let targetLine = '';
+  if (target > 0 && target <= max) {
+    targetLine = `<line x1="${L}" y1="${y(target)}" x2="${W - R}" y2="${y(target)}" stroke="${C.target}" stroke-width="1.6" stroke-dasharray="7 4"/>` +
+      `<text x="${L + 4}" y="${y(target) - 4}" font-size="9" font-weight="bold" fill="#A8871A">3つの合計目標 ${man(target)}</text>`;
+  }
+  // 線の末端に直接ラベル（最終年時点の金額）
+  const li = cf.ages.length - 1;
+  const endLabels =
+    `<text x="${x(li) - 2}" y="${y(cf.balNew[li]) - 8}" font-size="9" font-weight="bold" fill="${C.proposal}" text-anchor="end">提案後 ${man(cf.balNew[li])}</text>` +
+    `<text x="${x(li) - 2}" y="${y(cf.balCur[li]) + 13}" font-size="9" font-weight="bold" fill="${C.current}" text-anchor="end">現状 ${man(cf.balCur[li])}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">
+    ${grid}${xt}${targetLine}
+    <path d="${path(cf.balCur)}" fill="none" stroke="${C.current}" stroke-width="2" stroke-dasharray="5 3"/>
+    <path d="${path(cf.balNew)}" fill="none" stroke="${C.proposal}" stroke-width="2.4"/>
+    ${endLabels}
+    <text x="${L}" y="10" font-size="8.5" fill="#64716F">単位：万円</text>
+  </svg>`;
+}
+function niceStep(raw) {
+  const p = Math.pow(10, Math.floor(Math.log10(raw || 1)));
+  const d = raw / p;
+  return (d <= 1 ? 1 : d <= 2 ? 2 : d <= 2.5 ? 2.5 : d <= 5 ? 5 : 10) * p;
+}
+
+// 構成比を1本の帯で表示する横帯グラフ（毎月の積立の内訳に使用）
+// items: [{label, value, color}] / total: 合計値
+function svgEffectBar(items, total) {
+  const pos = items.map(it => Object.assign({}, it, { w: Math.max(0, it.value) }));
+  const sum = pos.reduce((a, it) => a + it.w, 0);
+  if (!(sum > 0)) return '';
+  const W = 700, H = 40, L = 4, R = 150, T = 7, BH = 24;
+  const pw = W - L - R;
+  let x = L, rects = '', labels = '';
+  pos.forEach((it, i) => {
+    const w = pw * it.w / sum;
+    if (w <= 0) return;
+    const gap = (i < pos.length - 1) ? 2 : 0;  // 隣接セグメントの切れ目（白2px）
+    rects += `<rect x="${x.toFixed(1)}" y="${T}" width="${Math.max(w - gap, 0).toFixed(1)}" height="${BH}" fill="${it.color}"/>`;
+    if (w >= pw * 0.11) {
+      labels += `<text x="${(x + (w - gap) / 2).toFixed(1)}" y="${T + BH / 2 + 3.5}" font-size="10" font-weight="bold" fill="#fff" text-anchor="middle">${Math.round(100 * it.w / sum)}%</text>`;
+    }
+    x += w;
+  });
+  const totalLabel =
+    `<text x="${L + pw + 8}" y="${T + BH / 2 + 3.5}" font-size="10.5" font-weight="bold" fill="#1F3A3D">${yen(total)}/月</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">${rects}${labels}${totalLabel}</svg>`;
+}
+
+// 円グラフ（ドーナツ型・中央にヘッドライン数値）。fmt: 凡例の金額表示関数（yen / man）
+function svgDonut(items, centerLabel, centerValue, fmt) {
+  const f = fmt || yen;
+  const W = 320, H = 168, cx = 96, cy = 84, r = 72, ir = 43;
+  const total = items.reduce((a, it) => a + it.value, 0) || 1;
+  let angle = -Math.PI / 2, paths = '', labels = '';
+  items.forEach(it => {
+    const frac = it.value / total;
+    const a2 = angle + frac * Math.PI * 2;
+    if (frac > 0.0005) {
+      const large = frac > 0.5 ? 1 : 0;
+      // 2pxの白い切れ目を入れるため、僅かに角度を縮める
+      const gap = Math.min(0.02, frac * 0.3);
+      const s = angle + gap / 2, e = a2 - gap / 2;
+      const p = (rr, ang) => `${(cx + rr * Math.cos(ang)).toFixed(1)} ${(cy + rr * Math.sin(ang)).toFixed(1)}`;
+      paths += `<path d="M ${p(r, s)} A ${r} ${r} 0 ${large} 1 ${p(r, e)} L ${p(ir, e)} A ${ir} ${ir} 0 ${large} 0 ${p(ir, s)} Z" fill="${it.color}"/>`;
+      if (frac >= 0.08) {
+        const mid = (angle + a2) / 2, lr = (r + ir) / 2;
+        labels += `<text x="${cx + lr * Math.cos(mid)}" y="${cy + lr * Math.sin(mid) + 3}" font-size="9.5" font-weight="bold" fill="#fff" text-anchor="middle">${Math.round(frac * 100)}%</text>`;
+      }
+    }
+    angle = a2;
+  });
+  const legend = items.map(it =>
+    `<div><span class="sw" style="background:${it.color}"></span>${esc(it.label)}　<b>${f(it.value)}</b>（${pct(it.value / total)}）</div>`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;display:block">
+      ${paths}${labels}
+      <text x="${cx}" y="${cy - 4}" font-size="9" fill="#64716F" text-anchor="middle">${esc(centerLabel)}</text>
+      <text x="${cx}" y="${cy + 13}" font-size="15" font-weight="bold" fill="#1F3A3D" text-anchor="middle">${esc(centerValue)}</text>
+      <foreignObject x="196" y="22" width="120" height="134">
+        <div xmlns="http://www.w3.org/1999/xhtml" style="font-size:8.5px;color:#333B3B;line-height:1.9">${legend}</div>
+      </foreignObject>
+    </svg>`;
+}
+
+/* ---- A4プレビュー描画 ----
+   ▲提案書の「構成・並び順」を変えたいときはこの関数を編集（要JS知識）
+   ★「文言」だけなら CONFIG.texts の編集で足ります */
+function renderPreview() {
+  const m = compute(state);
+  const s = state, T = CONFIG.texts, C = CONFIG.chartColors;
+  const dateStr = s.meetingDate ? s.meetingDate.replace(/-/g, '/') : '';
+  const jcls = j => j.c === 'good' ? 'j-good' : j.c === 'warn' ? 'j-warn' : 'j-bad';
+
+  const vars = {
+    name: esc(s.name), fxWorry: esc(s.fxWorry),
+    topGoal: m.topGoal ? esc(m.topGoal.name) : '（目標未設定）',
+    topTarget: m.topGoal ? man(m.topGoal.target) : 'ー',
+    topYears: m.topGoal ? m.topGoal.years : 'ー',
+    totalTarget: man(m.totalTarget), goalYears: m.years,
+    requiredM: yen(m.requiredM), shortM: yen(m.shortM), surplusM: yen(m.surplusM),
+    unfundedNames: m.goals.filter(g => g.rate < 1).map(g => esc(g.name)).join('」「') || 'ー',
+    curSaving: yen(m.curSaving), newSaving: yen(m.newSaving),
+    proposalSavingM: yen(m.proposalSavingM),
+    livingSaved: yen(m.livingSaved), livingSavedY: yen(m.livingSaved * 12),
+    livingOverpay: man(m.whyNow.livingOverpayTotal),
+    totalAssets: man(m.totalNow),
+    yenRate: pct(m.yenRate), fxRate: pct(m.fxRate),
+    fxJudge: m.fxJudge.t, fxTarget: pct(s.fxTarget), fxShortage: man(m.fxShortage),
+    yieldCur: pct(s.yieldCur), yieldNew: pct(s.yieldNew),
+    lumpInvest: yen(m.lump),
+    lumpDetail: m.goals.filter(g => g.lumpAlloc > 0).map(g => `${esc(g.name)}へ ${yen(g.lumpAlloc)}`).join('／') || '充当なし',
+    fvSaving: man(m.fvSaving), fvLump: man(m.fvLump),
+    delayYears: CONFIG.advanced.delayYears, delayCost: man(m.whyNow.delayCost),
+    cashNow: yen(s.cash), cashReal: man(m.whyNow.cashReal), cashErosion: man(m.whyNow.cashErosion),
+    inflationRate: Math.round(CONFIG.advanced.inflationRate * 1000) / 10,
+    inflationHorizon: CONFIG.advanced.inflationHorizon,
+  };
+
+  const header = `
+    <div class="p-header">
+      <div><div class="t1">${esc(CONFIG.app.title)}</div><div class="t2">${esc(CONFIG.app.subtitle)}</div></div>
+      <div class="who"><b>${esc(s.name)} 様</b><br>面談日：${esc(dateStr)}
+        ${s.advisor ? `<br>${esc(CONFIG.app.advisorLabel)}：${esc(s.advisor)}` : ''}</div>
+    </div>`;
+
+  // ===== 1ページ目（3つのお金と現状診断） =====
+  // 3つのお金のヒアリング表（優先順位順）
+  const goalRows = m.goals.map(g => `
+    <tr><td style="width:11%;text-align:center"><span class="pri-badge${g.pri === 1 ? ' p1' : ''}">第${g.pri}位</span></td>
+      <td style="width:44%"><b>${esc(g.name)}</b><br><span style="font-size:7.4pt;color:var(--ink-soft)">${esc(g.question)}</span></td>
+      <td class="num" style="width:20%">${man(g.target)}</td>
+      <td style="width:25%;text-align:center">${g.years}年後まで（${(Number(s.age) || 0) + g.years}歳）</td></tr>`).join('');
+  const goalsTable = m.goals.length ? `
+    <table class="p-table">
+      <tr><th>優先順位</th><th>準備したいお金</th><th>目標額</th><th>いつまでに</th></tr>
+      ${goalRows}
+      <tr><td class="gold" colspan="2">合計</td><td class="num gold">${man(m.totalTarget)}</td>
+        <td class="gold" style="text-align:center">必要積立 合計 ${yen(m.requiredM)}/月（試算）</td></tr>
+    </table>` : `<div class="p-comment">${esc(T.allocation.noGoals)}</div>`;
+
+  // 確認ポイント×そのまま続けた場合×改善の方向性（該当するものだけ表示。文言は CONFIG.texts.pairs）
+  const pairList = [];
+  if (m.activeCount > 0 && m.shortM > 0) pairList.push(T.pairs.pace);
+  if (m.fxJudge.c !== 'good' && m.totalNow > 0) pairList.push(T.pairs.fx);
+  if (!pairList.length) pairList.push(T.pairs.none);
+  const pairRows = pairList.map(p =>
+    `<tr><td style="width:33%">${interp(p.issue, vars)}</td>
+         <td style="width:33%;color:var(--bad)">${interp(p.stake, vars)}</td>
+         <td style="color:var(--navy)">${interp(p.fix, vars)}</td></tr>`).join('');
+
+  $('page1').innerHTML = header + `
+    <div class="p-sec">1. お客様情報</div>
+    <table class="p-table"><tr>
+      <td class="lbl">ご年齢</td><td>${esc(s.age)}歳・${esc(s.workStyle)}</td>
+      <td class="lbl">暮らし方</td><td>${esc(s.household)}・手取り月収 ${yen(s.netIncome)}</td></tr>
+      <tr><td class="lbl">目的</td><td colspan="3">${interp(T.purposeLine, vars)}</td></tr>
+      ${s.hearingMemo ? `<tr><td class="lbl">面談メモ</td><td colspan="3" style="font-size:8pt">${esc(s.hearingMemo)}</td></tr>` : ''}
+    </table>
+
+    <div class="p-sec">2. あなたがこれから準備したい、3つのお金</div>
+    <div class="chart-note" style="margin:2px 2px 3px">${esc(T.goalsIntro)}</div>
+    ${goalsTable}
+
+    <div class="p-sec">3. 現状診断サマリー（試算）</div>
+    <div class="tile-row">
+      <div class="tile"><div class="k">3つのお金 合計目標</div><div class="v">${man(m.totalTarget)}</div>
+        <div class="j">${m.activeCount}つの目標</div></div>
+      <div class="tile"><div class="k">必要積立 合計<br>（月・試算）</div><div class="v">${yen(m.requiredM)}</div></div>
+      <div class="tile"><div class="k">毎月のペース<br>（現状 → 提案後）</div><div class="v" style="font-size:9.2pt;padding-top:2px">${yen(m.curSaving)}<br>→ ${yen(m.proposalSavingM)}</div>
+        <div class="j ${m.shortM > 0 ? 'j-bad' : 'j-good'}">${m.shortM > 0 ? '現状 月' + yen(m.shortM) + ' 不足' : '必要額を確保'}</div></div>
+      <div class="tile"><div class="k">達成見込みの目標<br>（提案後・試算）</div><div class="v">${m.fundedCount} / ${m.activeCount}</div>
+        <div class="j ${jcls(m.overallJudge)}">${m.overallJudge.t}</div></div>
+      <div class="tile"><div class="k">いまの資産合計</div><div class="v">${man(m.totalNow)}</div>
+        <div class="j ${jcls(m.fxJudge)}">${m.fxJudge.t}</div></div>
+      <div class="tile"><div class="k">外貨資産比率<br>（現状 → 目標）</div><div class="v" style="font-size:9.2pt;padding-top:2px">${pct(m.fxRate)}<br>→ ${pct(s.fxTarget)}</div></div>
+    </div>
+    <div class="chart-note" style="margin:5px 2px 3px">${esc(T.diagnosisIntro)}</div>
+    <table class="p-table" style="font-size:8pt">
+      <tr><th style="width:33%">確認ポイント（現状）</th><th style="width:33%">そのまま続けた場合</th><th>改善の方向性（ご提案の候補）</th></tr>
+      ${pairRows}
+    </table>
+    <div class="p-footer">${esc(T.disclaimer)}</div>
+    <div class="p-pageno">1 / 4</div>`;
+
+  // ===== 2ページ目（優先順位に基づく目的別プラン＋資産全体の見通し） =====
+  const AL = T.allocation;
+  const allocRows = m.goals.map(g => `
+    <tr><td style="text-align:center"><span class="pri-badge${g.pri === 1 ? ' p1' : ''}">第${g.pri}位</span></td>
+      <td><b>${esc(g.name)}</b>${g.lumpAlloc > 0 ? `<br><span style="font-size:7pt;color:var(--ink-soft)">一時金 ${yen(g.lumpAlloc)} を充当</span>` : ''}</td>
+      <td class="num">${man(g.target)}<br><span style="font-size:7pt;color:var(--ink-soft)">${g.years}年後まで</span></td>
+      <td class="num">${yen(g.needM)}</td>
+      <td class="num" style="font-weight:700">${yen(g.allocM)}${g.allocM < g.needM ? `<br><span style="font-size:7pt;color:var(--bad)">あと ${yen(g.needM - g.allocM)}</span>` : ''}</td>
+      <td style="text-align:center;font-size:8pt">${g.reach ? `${g.reach}歳頃に到達` : '期間内は未達の試算'}<br>
+        <span class="${jcls(g.judge)}" style="font-size:7.2pt;font-weight:700">${g.judge.t}・達成率 ${pct(g.rate)}</span></td></tr>`).join('');
+  const allocComment = m.activeCount === 0 ? esc(AL.noGoals)
+    : m.fundedCount === m.activeCount
+      ? interp(m.surplusM > 0 ? AL.commentAllFunded : AL.commentJustFunded, vars)
+      : interp(AL.commentShort, vars);
+  const allocationHtml = m.goals.length ? `
+    <table class="p-table">
+      <tr>${AL.colHeads.map(h => `<th>${esc(h)}</th>`).join('')}</tr>
+      ${allocRows}
+      <tr><td class="gold" colspan="3">合計</td>
+        <td class="num gold">${yen(m.requiredM)}</td>
+        <td class="num gold">${yen(m.allocSum)}${m.surplusM > 0 ? `<br><span style="font-size:7pt;color:var(--good)">余力 ＋${yen(m.surplusM)}</span>` : ''}</td>
+        <td class="gold" style="text-align:center">${m.fundedCount} / ${m.activeCount} 達成見込み</td></tr>
+    </table>
+    <div class="chart-note" style="margin:2px 2px 0">${interp(AL.lumpNote, vars)}</div>` : `<div class="p-comment">${esc(AL.noGoals)}</div>`;
+
+  const pieAssets = svgDonut([
+    { label: '預貯金（円）', value: Number(s.cash) || 0, color: C.cash },
+    { label: '円建て運用資産', value: Number(s.yenAssets) || 0, color: C.yenInv },
+    { label: '外貨建て資産', value: Number(s.fxAssets) || 0, color: C.fx },
+  ], '外貨資産比率', pct(m.fxRate), man);
+
+  $('page2').innerHTML = header + `
+    <div class="p-sec">${esc(AL.title)}</div>
+    <div class="chart-note" style="margin:2px 2px 3px">${interp(AL.intro, vars)}</div>
+    ${allocationHtml}
+    <div class="p-comment" style="margin-top:3px">${allocComment}</div>
+    <div class="chart-note" style="margin:2px 2px 0">${interp(AL.note, vars)}</div>
+
+    <div class="p-sec">5. 資産全体の推移シミュレーション と 資産構成</div>
+    <div class="chart-box">
+      <div class="legend">
+        <span><span class="sw" style="background:${C.current}"></span>現状のまま（点線）</span>
+        <span><span class="sw" style="background:${C.proposal}"></span>ご提案プラン（実線）</span>
+        <span><span class="sw" style="background:${C.target}"></span>3つの合計目標</span>
+      </div>
+      ${svgLineChart(m.cf, m.totalTarget)}
+      <div class="chart-note">${interp(T.cfNote, vars)}</div>
+    </div>
+    <div class="pie-row" style="margin-top:5px">
+      <div class="pie-col">
+        <div class="chart-box">
+          <div class="chart-title">資産構成｜円資産 と 外貨建て資産</div>
+          ${pieAssets}
+        </div>
+      </div>
+      <div class="pie-col">
+        <div class="p-comment" style="margin-top:2px;height:calc(100% - 4px)">${interp(T.assetComment, vars)}</div>
+      </div>
+    </div>
+    <div class="p-footer">${esc(T.disclaimer)}</div>
+    <div class="p-pageno">2 / 4</div>`;
+
+  // ===== 3ページ目（じぶん支出の見直し／なぜ今か） =====
+  const LR = T.livingReview;
+  const livRows = CONFIG.livingItems.map(it => {
+    const cur = Number(s[it.key + 'Cur']) || 0, nxt = Number(s[it.key + 'New']) || 0;
+    const d = cur - nxt;
+    return `<tr><td class="lbl" style="width:24%">${esc(it.label)}</td>
+      <td class="num" style="width:24%">${yen(cur)}</td>
+      <td class="num" style="width:24%">${yen(nxt)}</td>
+      <td class="num" style="${d > 0 ? 'color:var(--good);font-weight:700' : d < 0 ? 'color:var(--bad)' : 'color:var(--ink-soft)'}">${d > 0 ? '▲' + yen(d) : d < 0 ? '＋' + yen(-d) : 'ー'}</td></tr>`;
+  }).join('');
+
+  const WN = T.whyNow;
+  const wnList = [];
+  if (m.livingSaved > 0) wnList.push(WN.rows.living);
+  if ((Number(s.cash) || 0) > 0 && m.whyNow.cashErosion > 0) wnList.push(WN.rows.infl);
+  if (m.proposalSavingM > 0 && m.whyNow.delayCost > 0) wnList.push(WN.rows.delay);
+  const whyNowHtml = wnList.length ? `
+    <div class="p-sec">${esc(WN.title)}</div>
+    <div class="chart-note" style="margin:2px 2px 3px">${esc(WN.intro)}</div>
+    <table class="p-table">
+      <tr><th style="width:25%">${esc(WN.colHeads[0])}</th><th style="width:29%">${esc(WN.colHeads[1])}</th><th>${esc(WN.colHeads[2])}</th></tr>
+      ${wnList.map(rw => `<tr>
+        <td class="lbl" style="width:25%">${interp(rw.label, vars)}</td>
+        <td style="color:var(--bad);font-weight:700;text-align:right">${interp(rw.cost, vars)}</td>
+        <td style="font-size:7.6pt;color:var(--ink-soft)">${interp(rw.detail, vars)}</td></tr>`).join('')}
+    </table>
+    <div class="p-comment" style="margin-top:3px">${interp(WN.comment, vars)}</div>
+    <div class="chart-note" style="margin:2px 2px 0">${esc(WN.note)}</div>` : '';
+
+  $('page3').innerHTML = header + `
+    <div class="p-sec">${esc(LR.title)}</div>
+    <div class="chart-note" style="margin:2px 2px 3px">${esc(LR.intro)}</div>
+    <table class="p-table">
+      <tr><th style="width:24%">項目</th><th style="width:24%">現状（月額）</th><th style="width:24%">見直し後（月額）</th><th>差額</th></tr>
+      ${livRows}
+      <tr><td class="gold">合計</td><td class="num gold">${yen(m.livCur)}</td><td class="num gold">${yen(m.livNew)}</td>
+        <td class="num gold" style="color:var(--good)">${m.livingSaved > 0 ? '▲' + yen(m.livingSaved) : 'ー'}</td></tr>
+    </table>
+    <div class="p-comment" style="margin-top:3px">${interp(LR.comment, vars)}</div>
+    <div class="chart-note" style="margin:2px 2px 0">${esc(LR.note)}</div>
+
+    ${whyNowHtml}
+    <div class="p-footer">${esc(T.disclaimer)}</div>
+    <div class="p-pageno">3 / 4</div>`;
+
+  // ===== 4ページ目（積立プランの試算・内訳・注意点・方針） =====
+  const B = T.breakdown;
+  const srcItems = [
+    { label: B.labels.pace,   value: m.curSaving,   color: C.srcPace },
+    { label: B.labels.living, value: m.livingSaved, color: C.srcLiving },
+    { label: B.labels.extra,  value: m.newSaving,   color: C.srcExtra },
+  ];
+
+  const CA = T.caution;
+  const cautionRows = CA.rows.map(r => `
+    <tr><td class="lbl" style="width:20%">${esc(r.label)}</td>
+      <td style="font-size:8pt;line-height:1.6">${esc(r.body)}</td></tr>`).join('');
+
+  $('page4').innerHTML = header + `
+    <div class="p-sec">8. 積立プランの試算（シミュレーション）</div>
+    <table class="p-table">
+      <tr><th>見直しで生まれる財源<br>（月額・可能性）</th><th>毎月の積立 合計<br>（ご提案・外貨建て想定）</th><th>運用に回す一時金</th>
+        <th>${esc(m.years)}年後の積立資産<br>（試算）</th><th>${esc(m.years)}年後の一時金<br>（試算）</th></tr>
+      <tr>
+        <td class="num">${yen(m.livingSaved)}</td>
+        <td class="num gold">${yen(m.proposalSavingM)}</td>
+        <td class="num">${yen(m.lump)}</td>
+        <td class="num">${man(m.fvSaving)}</td>
+        <td class="num">${man(m.fvLump)}</td></tr>
+    </table>
+    <table class="p-table" style="margin-top:6px">
+      <tr><th>外貨資産比率（現状）</th><th>外貨資産の目標比率</th><th>積み増しの目安（試算）</th></tr>
+      <tr><td style="text-align:center">${pct(m.fxRate)}</td>
+          <td style="text-align:center;font-weight:700">${pct(s.fxTarget)}</td>
+          <td class="num gold">${man(m.fxShortage)}<span style="font-size:7pt;color:var(--ink-soft)">（毎月の外貨建て積立で段階的に）</span></td></tr>
+    </table>
+
+    <div class="p-sec">${esc(B.title)}</div>
+    <div class="p-comment" style="margin:0 0 4px">${esc(B.intro)}</div>
+    <table class="p-table">
+      <tr>${srcItems.map(it =>
+        `<th><span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${it.color};margin-right:4px;vertical-align:-1px"></span>${esc(it.label)}</th>`).join('')}
+        <th>${esc(B.labels.total)}</th></tr>
+      <tr>${srcItems.map(it => `<td class="num">${yen(it.value)}</td>`).join('')}
+        <td class="num gold">${yen(m.proposalSavingM)}</td></tr>
+    </table>
+    <div class="chart-box" style="margin-top:4px;padding:4px 8px 2px">
+      ${svgEffectBar(srcItems, m.proposalSavingM)}
+    </div>
+    <div class="chart-note" style="margin:3px 2px 2px">${esc(B.note)}</div>
+
+    <div class="p-sec">${esc(CA.title)}</div>
+    <div class="chart-note" style="margin:2px 2px 3px">${esc(CA.intro)}</div>
+    <table class="p-table">${cautionRows}</table>
+
+    <div class="chart-note" style="margin-top:4px">${esc(T.simNote)}</div>
+    <div class="p-policy">${interp(T.policyBox, vars)}</div>
+    <div class="p-footer">${esc(T.disclaimer)}</div>
+    <div class="p-pageno">4 / 4</div>`;
+}
+
+/* ---- ビュー切替・印刷・保存 ---- */
+function switchView(v) {
+  $('view-form').style.display = v === 'form' ? 'flex' : 'none';
+  $('view-preview').style.display = v === 'preview' ? 'block' : 'none';
+  $('btn-view-form').classList.toggle('active', v === 'form');
+  $('btn-view-preview').classList.toggle('active', v === 'preview');
+  if (v === 'preview') safeRenderPreview();
+  window.scrollTo(0, 0);
+}
+
+function doPrint() {
+  switchView('preview');
+  setTimeout(() => window.print(), 150);
+}
+
+function saveDraft() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}
+}
+
+function exportJson() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `資産づくりプランデータ_${state.name || '未入力'}_${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function importJson(ev) {
+  const file = ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      state = defaultState();
+      // 既知の入力キーだけを取り込む（旧版の保存ファイルでも安全に読める）
+      if (data && typeof data === 'object') {
+        allFields().forEach(f => { if (f.key && f.key in data) state[f.key] = data[f.key]; });
+      }
+      saveDraft(); gotoStep(0); renderSideStats();
+    } catch (e) { alert('ファイルを読み込めませんでした: ' + e.message); }
+  };
+  reader.readAsText(file);
+  ev.target.value = '';
+}
+
+function resetAll() {
+  if (!confirm('入力内容をすべてリセットして初期値に戻します。よろしいですか？')) return;
+  state = defaultState();
+  saveDraft(); gotoStep(0); renderSideStats();
+}
+
+/* ---- 起動 ----
+   どこか1箇所のエラーで画面全体が空白にならないよう、段階ごとに保護する */
+(function init() {
+  state = defaultState();
+  try {
+    const saved = localStorage.getItem(LS_KEY);
+    if (saved) {
+      const draft = JSON.parse(saved);
+      // 既知の入力キーだけを取り込む（古い版の保存データや壊れたデータで起動が失敗しないように）
+      if (draft && typeof draft === 'object') {
+        allFields().forEach(f => { if (f.key && f.key in draft) state[f.key] = draft[f.key]; });
+      }
+    }
+  } catch (e) { console.error('保存データの読込に失敗したため初期値で起動します:', e); }
+  gotoStep(0);
+  try { renderSideStats(); } catch (e) { console.error('診断パネル描画エラー:', e); }
+  safeRenderPreview();
+  // プレビューを開かずに Cmd/Ctrl+P された場合も最新の内容で印刷する
+  window.addEventListener('beforeprint', safeRenderPreview);
+  if (location.hash === '#preview') switchView('preview');
+})();
+</script>
+</body>
+</html>
